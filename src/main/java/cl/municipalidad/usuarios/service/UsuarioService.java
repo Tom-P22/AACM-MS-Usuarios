@@ -110,6 +110,7 @@ public class  UsuarioService {
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario inactivo o no existente con email: " + email));
 
         return UsuarioAuthDTO.builder()
+                .id(usuario.getId())
                 .email(usuario.getEmail())
                 .password(usuario.getPassword()) 
                 .nombre(usuario.getNombre())

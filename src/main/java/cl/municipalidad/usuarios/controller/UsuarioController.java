@@ -1,10 +1,15 @@
 package cl.municipalidad.usuarios.controller;
 
 import java.util.List;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import cl.municipalidad.usuarios.dto.UsuarioAuthDTO;
 import cl.municipalidad.usuarios.dto.request.UsuarioRequestDTO;
@@ -31,7 +36,11 @@ public class UsuarioController {
 
     private final UsuarioService usuarioService;
 
+    @Value("${AUTH_USUARIOS_SECRET:}")
+    private String authSecret;
+
     @PostMapping
+    @PreAuthorize("#p0.rolUsuario.name() == 'USER' or hasAuthority('ADMIN')")
     @Operation(summary = "Registrar un nuevo usuario", description = "Crea una cuenta verificando reglas de negocio, formato del RUT chileno y unicidad de correo electrónico corporativo o ciudadano.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "201", description = "Usuario creado y registrado con éxito",
@@ -56,7 +65,13 @@ public class UsuarioController {
     })
     public ResponseEntity<UsuarioAuthDTO> obtenerDatosParaAuth(
             @Parameter(description = "Correo electrónico a consultar", example = "juan.perez@municipalidad.cl", required = true)
-            @PathVariable String email) {
+            @PathVariable String email,
+            @Parameter(hidden = true)
+            @RequestHeader(name = "X-Auth-Usuarios-Secret", defaultValue = "") String secret) {
+        if (authSecret.isBlank() || !MessageDigest.isEqual(
+                authSecret.getBytes(StandardCharsets.UTF_8), secret.getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Consulta interna no autorizada");
+        }
         UsuarioAuthDTO authData = usuarioService.obtenerUsuarioParaAuth(email);
         return ResponseEntity.ok(authData);
     }
@@ -88,6 +103,7 @@ public class UsuarioController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('ADMIN')")
     @Operation(summary = "Actualizar usuario", description = "Modifica los atributos editables de un registro existente buscando por su ID numérico relacional.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Usuario actualizado correctamente",
@@ -104,6 +120,7 @@ public class UsuarioController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('ADMIN')")
     @Operation(summary = "Eliminación lógica de un usuario", description = "No borra físicamente de la base de datos el registro, sino que actualiza su estado `activo` a false para mantener integridad referencial.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "204", description = "Eliminación lógica realizada con éxito (Sin contenido de respuesta)"),

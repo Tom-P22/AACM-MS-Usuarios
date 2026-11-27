@@ -9,6 +9,8 @@ import lombok.Data;
 @Schema(description = "Estructura de datos optimizada e interna mapeada para procesos de autenticación criptográfica")
 public class UsuarioAuthDTO {
 
+    private Long id;
+
     @Schema(description = "Correo del usuario que intenta loguearse", example = "admin.ti@municipalidad.cl")
     private String email;
 

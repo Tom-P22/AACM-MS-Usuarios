@@ -33,12 +33,6 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String authHeader = request.getHeader("Authorization");
 
-        System.out.println("====== DEBUG MS-USUARIOS ======");
-        System.out.println("Ruta solicitada: " + request.getRequestURI());
-        System.out.println("Header Authorization: " + authHeader);
-        System.out.println("===============================");
-
-
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
         filterChain.doFilter(request, response); 
         return;
@@ -63,8 +57,6 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
             SecurityContextHolder.getContext().setAuthentication(auth);
 
-            filterChain.doFilter(request, response);
-
         } catch (Exception e) {
            
             System.err.println("[JWT FILTER ERROR] Error al verificar el token: " + e.getMessage());
@@ -78,6 +70,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             );
             
             response.getWriter().write(jsonError);
+            return;
         }
+        filterChain.doFilter(request, response);
     }
 }
