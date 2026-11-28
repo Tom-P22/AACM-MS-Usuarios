@@ -10,6 +10,7 @@ import cl.municipalidad.usuarios.model.SolicitudVecinal;
 import cl.municipalidad.usuarios.model.MensajeSolicitud;
 import org.springframework.transaction.annotation.Transactional;
 import cl.municipalidad.usuarios.repository.SolicitudVecinalRepository;
+import cl.municipalidad.usuarios.repository.UsuarioRepository;
 import cl.municipalidad.usuarios.service.UsuarioService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -28,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class SolicitudesController {
     private final SolicitudVecinalRepository solicitudes;
     private final UsuarioService usuarios;
+    private final UsuarioRepository cuentas;
     private static final ZoneId CHILE = ZoneId.of("America/Santiago");
 
     public enum Tipo {
@@ -37,7 +39,7 @@ public class SolicitudesController {
             return this == COLEGIO || this == EMPRESA_PRIVADA || this == FUNDACION_BENEFICA || this == TERCERA_EDAD;
         }
     }
-    public enum Estado { PENDIENTE, EN_REVISION, RESPONDIDA, APROBADA, RECHAZADA }
+    public enum Estado { PENDIENTE, EN_REVISION, RESPONDIDA, APROBADA, RECHAZADA, REVOCADA }
 
     @GetMapping
     public List<Resumen> propias(Authentication auth) {
@@ -160,7 +162,7 @@ public class SolicitudesController {
         abierta(registro);
         boolean beneficio = Tipo.valueOf(registro.getTipo()).beneficio();
         boolean aprobada = revision.estado() == Estado.APROBADA;
-        if ((beneficio && revision.estado() == Estado.RESPONDIDA) ||
+        if (revision.estado() == Estado.REVOCADA || (beneficio && revision.estado() == Estado.RESPONDIDA) ||
                 (!beneficio && (aprobada || revision.estado() == Estado.RECHAZADA))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El estado no corresponde al tipo de solicitud.");
         }
@@ -191,10 +193,77 @@ public class SolicitudesController {
         return Resumen.of(solicitudes.save(registro));
     }
 
+    @GetMapping("/admin/usuarios/{usuarioId}/beneficios")
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @Transactional(readOnly = true)
+    public List<Descuento> beneficios(@PathVariable Long usuarioId) {
+        return beneficiosActivos(usuarioId).stream()
+                .map(registro -> new Descuento(registro.getDescuento(), registro.getTipo()))
+                .distinct().toList();
+    }
+
+    @PutMapping("/admin/usuarios/{usuarioId}/beneficios/{tipo}")
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @Transactional
+    public List<Descuento> asignarBeneficio(@PathVariable Long usuarioId, @PathVariable Tipo tipo,
+                                           @RequestBody Asignacion asignacion) {
+        if (!tipo.beneficio()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Elige un tipo de beneficio.");
+        var cuenta = cuentas.bloquearActivo(usuarioId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        Integer porcentaje = asignacion.porcentaje();
+        if (tipo == Tipo.TERCERA_EDAD) {
+            var perfil = usuarios.consultarPerfil(usuarioId).perfil();
+            if (perfil == null || perfil.fechaNac() == null || perfil.fechaNac().plusYears(60).isAfter(LocalDate.now(CHILE))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La fecha del perfil no cumple el requisito de 60 años.");
+            }
+            porcentaje = 20;
+        } else if (porcentaje == null || porcentaje < 1 || porcentaje > 40) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indica un descuento entre 1% y 40%.");
+        }
+        var vigentes = beneficiosActivos(usuarioId).stream()
+                .filter(registro -> tipo.name().equals(registro.getTipo())).toList();
+        if (vigentes.isEmpty()) {
+            var registro = new SolicitudVecinal();
+            var ahora = Instant.now();
+            registro.setUsuarioId(usuarioId);
+            registro.setTipo(tipo.name());
+            registro.setEstado(Estado.APROBADA.name());
+            registro.setNombre(cuenta.getNombre());
+            registro.setCorreo(cuenta.getEmail());
+            registro.setMensaje("Beneficio asignado por administración.");
+            registro.setCreada(ahora);
+            registro.setCerrada(ahora);
+            registro.setDescuento(porcentaje);
+            solicitudes.save(registro);
+        } else {
+            for (var registro : vigentes) registro.setDescuento(porcentaje);
+        }
+        return beneficios(usuarioId);
+    }
+
+    @DeleteMapping("/admin/usuarios/{usuarioId}/beneficios/{tipo}")
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @Transactional
+    public List<Descuento> revocarBeneficio(@PathVariable Long usuarioId, @PathVariable Tipo tipo) {
+        cuentas.bloquearActivo(usuarioId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var ahora = Instant.now();
+        for (var registro : beneficiosActivos(usuarioId)) {
+            if (tipo.name().equals(registro.getTipo())) {
+                registro.setEstado(Estado.REVOCADA.name());
+                if (registro.getCerrada() == null) registro.setCerrada(ahora);
+            }
+        }
+        return beneficios(usuarioId);
+    }
+
+    private List<SolicitudVecinal> beneficiosActivos(Long usuarioId) {
+        return solicitudes.findByUsuarioIdAndEstado(usuarioId, Estado.APROBADA.name()).stream()
+                .filter(registro -> registro.getDescuento() != null).toList();
+    }
+
     @GetMapping("/descuento")
     public Descuento descuento(Authentication auth) {
-        return solicitudes.findByUsuarioIdAndEstado(id(auth), Estado.APROBADA.name()).stream()
-                .filter(registro -> registro.getDescuento() != null)
+        return beneficiosActivos(id(auth)).stream()
                 .max(java.util.Comparator.comparing(SolicitudVecinal::getDescuento).thenComparing(SolicitudVecinal::getId))
                 .map(registro -> new Descuento(registro.getDescuento(), registro.getTipo()))
                 .orElse(new Descuento(0, null));
@@ -234,6 +303,7 @@ public class SolicitudesController {
     public record Mensaje(@NotBlank @Size(max = 2000) String texto, String adjunto) {}
     public record Revision(@NotNull Estado estado, @NotBlank @Size(max = 2000) String mensaje, String foto, Integer descuento, boolean cerrar) {}
     public record Descuento(int porcentaje, String tipo) {}
+    public record Asignacion(Integer porcentaje) {}
     public record Detalle(Long id, String tipo, String estado, String nombre, Instant creada, Integer descuento,
                           Instant cerrada, String mensaje, String adjunto, String respuesta, String fotoRespuesta,
                           List<MensajeSolicitud> mensajes) {
