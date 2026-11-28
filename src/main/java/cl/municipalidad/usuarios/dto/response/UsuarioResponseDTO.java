@@ -35,4 +35,7 @@ public class UsuarioResponseDTO {
 
     @Schema(description = "Bandera que indica si el usuario está vigente (Eliminado lógico = false)", example = "true")
     private Boolean activo;
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String comuna;
 }

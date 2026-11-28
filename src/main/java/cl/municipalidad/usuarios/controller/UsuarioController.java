@@ -77,6 +77,7 @@ public class UsuarioController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('ADMIN')")
     @Operation(summary = "Listar usuarios vigentes", description = "Recupera una colección completa con todos los usuarios activos del sistema corporativo municipal.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Listado recuperado exitosamente (La lista puede venir vacía)")

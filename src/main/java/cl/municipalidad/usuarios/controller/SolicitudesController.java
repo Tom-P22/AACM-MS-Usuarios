@@ -54,31 +54,59 @@ public class SolicitudesController {
     @Transactional(readOnly = true)
     public Detalle detalle(@PathVariable Long solicitud, Authentication auth) {
         Long usuario = id(auth);
-        var registro = (admin(auth) ? solicitudes.findById(solicitud) : solicitudes.findByIdAndUsuarioId(solicitud, usuario))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        return Detalle.of(registro);
+        return Detalle.of(solicitudes.findByIdAndUsuarioId(solicitud, usuario)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
+    }
+
+    @GetMapping("/admin/{solicitud}")
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @Transactional(readOnly = true)
+    public Detalle detalleAdministrativo(@PathVariable Long solicitud) {
+        return Detalle.of(solicitudes.findById(solicitud)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
     }
 
     @PostMapping("/{solicitud}/mensajes")
     @Transactional
     public Detalle mensaje(@PathVariable Long solicitud, Authentication auth, @Valid @RequestBody Mensaje mensaje) {
-        var registro = paraEditar(solicitud, auth);
+        return enviarMensaje(paraEditar(solicitud, auth, false), false, mensaje);
+    }
+
+    @PostMapping("/admin/{solicitud}/mensajes")
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @Transactional
+    public Detalle mensajeAdministrativo(@PathVariable Long solicitud, Authentication auth, @Valid @RequestBody Mensaje mensaje) {
+        return enviarMensaje(paraEditar(solicitud, auth, true), true, mensaje);
+    }
+
+    private Detalle enviarMensaje(SolicitudVecinal registro, boolean administrativo, Mensaje mensaje) {
         abierta(registro);
-        agregarMensaje(registro, admin(auth), mensaje.texto(), validarAdjunto(mensaje.adjunto(), true));
+        agregarMensaje(registro, administrativo, mensaje.texto(), validarAdjunto(mensaje.adjunto(), true));
         return Detalle.of(registro);
     }
 
     @PutMapping("/{solicitud}/cerrar")
     @Transactional
     public Detalle cerrar(@PathVariable Long solicitud, Authentication auth) {
-        var registro = paraEditar(solicitud, auth);
+        return cerrar(paraEditar(solicitud, auth, false));
+    }
+
+    @PutMapping("/admin/{solicitud}/cerrar")
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @Transactional
+    public Detalle cerrarAdministrativamente(@PathVariable Long solicitud, Authentication auth) {
+        return cerrar(paraEditar(solicitud, auth, true));
+    }
+
+    private Detalle cerrar(SolicitudVecinal registro) {
         if (registro.getCerrada() == null) registro.setCerrada(Instant.now());
         return Detalle.of(registro);
     }
 
-    private SolicitudVecinal paraEditar(Long solicitud, Authentication auth) {
+    private SolicitudVecinal paraEditar(Long solicitud, Authentication auth, boolean administrativo) {
         Long usuario = id(auth);
-        return solicitudes.bloquear(solicitud).filter(registro -> admin(auth) || usuario.equals(registro.getUsuarioId()))
+        if (administrativo && !admin(auth)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return solicitudes.bloquear(solicitud).filter(registro -> administrativo || usuario.equals(registro.getUsuarioId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
@@ -128,7 +156,7 @@ public class SolicitudesController {
     @PreAuthorize("hasAuthority('ADMIN')")
     @Transactional
     public Resumen responder(@PathVariable Long solicitud, Authentication auth, @Valid @RequestBody Revision revision) {
-        var registro = paraEditar(solicitud, auth);
+        var registro = paraEditar(solicitud, auth, true);
         abierta(registro);
         boolean beneficio = Tipo.valueOf(registro.getTipo()).beneficio();
         boolean aprobada = revision.estado() == Estado.APROBADA;
@@ -216,9 +244,9 @@ public class SolicitudesController {
         }
     }
 
-    public record Resumen(Long id, String tipo, String estado, String nombre, Instant creada, Integer descuento, Instant cerrada) {
+    public record Resumen(Long id, String tipo, String estado, String nombre, Instant creada, Integer descuento, Instant cerrada, String correo, String mensaje) {
         static Resumen of(SolicitudVecinal item) {
-            return new Resumen(item.getId(), item.getTipo(), item.getEstado(), item.getNombre(), item.getCreada(), item.getDescuento(), item.getCerrada());
+            return new Resumen(item.getId(), item.getTipo(), item.getEstado(), item.getNombre(), item.getCreada(), item.getDescuento(), item.getCerrada(), item.getCorreo(), item.getMensaje());
         }
     }
 }

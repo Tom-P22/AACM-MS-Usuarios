@@ -26,17 +26,19 @@ class SolicitudesControllerTest {
         ticket.setEstado("RESPONDIDA");
         ticket.setRespuesta("Primera respuesta");
         when(repositorio.bloquear(9L)).thenReturn(Optional.of(ticket));
-        var vecino = cuenta(4L, "VECINO");
+        var vecino = cuenta(4L, "ADMIN");
         var admin = cuenta(1L, "ADMIN");
 
         var actualizada = controller.mensaje(9L, vecino, new SolicitudesController.Mensaje("Quedó una duda", null));
         assertEquals("Primera respuesta", actualizada.mensajes().getFirst().texto());
         assertFalse(actualizada.mensajes().getLast().administrador());
-        var respondida = controller.mensaje(9L, admin, new SolicitudesController.Mensaje("Segunda respuesta", null));
+        var respondida = controller.mensajeAdministrativo(9L, admin, new SolicitudesController.Mensaje("Segunda respuesta", null));
         assertTrue(respondida.mensajes().getLast().administrador());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class, () ->
+                controller.mensajeAdministrativo(9L, cuenta(4L, "VECINO"), new SolicitudesController.Mensaje("Otro", null))).getStatusCode());
         assertNotNull(controller.cerrar(9L, vecino).cerrada());
         assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class, () ->
-                controller.mensaje(9L, admin, new SolicitudesController.Mensaje("Otro mensaje", null))).getStatusCode());
+                controller.mensajeAdministrativo(9L, admin, new SolicitudesController.Mensaje("Otro mensaje", null))).getStatusCode());
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class, () ->
                 controller.cerrar(9L, cuenta(7L, "VECINO"))).getStatusCode());
     }

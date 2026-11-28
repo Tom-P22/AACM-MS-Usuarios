@@ -51,7 +51,11 @@ public class  UsuarioService {
 
     public List<UsuarioResponseDTO> obtenerTodosLosUsuarios() {
         return usuarioRepository.findByActivoTrue().stream()
-                .map(this::mapToDTO)
+                .map(usuario -> {
+                    var cuenta = mapToDTO(usuario);
+                    if (usuario.getPerfil() != null) cuenta.setComuna(usuario.getPerfil().comuna());
+                    return cuenta;
+                })
                 .toList();
     }
 
