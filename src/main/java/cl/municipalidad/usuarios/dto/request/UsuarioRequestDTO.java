@@ -39,7 +39,7 @@ public class UsuarioRequestDTO {
     @Schema(description = "Clasificación legal u operacional del usuario dentro de la comuna", example = "PERSONA_NATURAL", requiredMode = Schema.RequiredMode.REQUIRED)
     private TipoUsuario tipoUsuario;
 
-    @NotNull(message = "El campo rolUsuario es obligatorio (ADMIN o USER)")
+    @NotNull(message = "El campo rolUsuario es obligatorio (ADMIN, USER o ENCARGADO)")
     @Schema(description = "Nivel de acceso autorizado en la plataforma", example = "USER", requiredMode = Schema.RequiredMode.REQUIRED)
     private RolUsuario rolUsuario;
 

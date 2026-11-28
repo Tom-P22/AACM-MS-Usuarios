@@ -167,5 +167,17 @@ public class  UsuarioService {
                 .activo(usuario.isActivo())   
                 .build();
     }
+    @org.springframework.transaction.annotation.Transactional
+    public UsuarioResponseDTO cambiarRolOperativo(Long id, cl.municipalidad.usuarios.enums.RolUsuario rol) {
+        var usuario = usuarioRepository.bloquearActivo(id)
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+        if (rol == cl.municipalidad.usuarios.enums.RolUsuario.ADMIN
+                || usuario.getRolUsuario() == cl.municipalidad.usuarios.enums.RolUsuario.ADMIN) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Solo se pueden cambiar permisos operativos.");
+        }
+        usuario.setRolUsuario(rol);
+        return mapToDTO(usuario);
+    }
 }
-

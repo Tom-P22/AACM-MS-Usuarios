@@ -120,6 +120,15 @@ public class UsuarioController {
         return ResponseEntity.ok(usuarioService.actualizarUsuario(id, request));
     }
 
+    public record CambioRol(@jakarta.validation.constraints.NotNull cl.municipalidad.usuarios.enums.RolUsuario rol) {}
+
+    @PutMapping("/{id}/rol")
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @Operation(summary = "Asignar o retirar el rol operativo de encargado")
+    public UsuarioResponseDTO cambiarRol(@PathVariable Long id, @Valid @RequestBody CambioRol cambio) {
+        return usuarioService.cambiarRolOperativo(id, cambio.rol());
+    }
+
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('ADMIN')")
     @Operation(summary = "Eliminación lógica de un usuario", description = "No borra físicamente de la base de datos el registro, sino que actualiza su estado `activo` a false para mantener integridad referencial.")
