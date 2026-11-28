@@ -52,4 +52,7 @@ private TipoUsuario tipoUsuario = TipoUsuario.PERSONA_NATURAL;
 @Builder.Default
 private RolUsuario rolUsuario = RolUsuario.USER;
 
+@jakarta.persistence.Embedded
+private PerfilUsuario perfil;
+
 }

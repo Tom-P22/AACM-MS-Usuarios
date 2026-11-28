@@ -11,6 +11,7 @@ import cl.municipalidad.usuarios.dto.response.UsuarioResponseDTO;
 import cl.municipalidad.usuarios.exception.BadRequestException;
 import cl.municipalidad.usuarios.exception.ResourceNotFoundException;
 import cl.municipalidad.usuarios.model.Usuario; 
+import cl.municipalidad.usuarios.model.PerfilUsuario;
 import cl.municipalidad.usuarios.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +42,7 @@ public class  UsuarioService {
                 .password(passwordEncoder.encode(request.getPassword()))
                 .rolUsuario(request.getRolUsuario())
                 .tipoUsuario(request.getTipoUsuario())
+                .perfil(request.getPerfil())
                 .activo(true)
                 .build();
 
@@ -58,6 +60,37 @@ public class  UsuarioService {
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario inactivo o no existente con ID: " + id));
         return mapToDTO(usuario);
     }
+
+    public PerfilCuenta consultarPerfil(Long id) {
+        return vistaPerfil(usuarioActivo(id));
+    }
+
+    public PerfilCuenta guardarPerfil(Long id, String correo, PerfilUsuario perfil) {
+        var usuario = usuarioActivo(id);
+        var email = correo.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!usuario.getEmail().equalsIgnoreCase(email) && usuarioRepository.existsByEmail(email)) {
+            throw new BadRequestException("Este correo ya está registrado.");
+        }
+        var anterior = usuario.getPerfil();
+        usuario.setPerfil(new PerfilUsuario(perfil.nombre(), perfil.apellidos(),
+                anterior == null ? null : anterior.fechaNac(),
+                perfil.region(), perfil.comuna(), perfil.direccion(), perfil.telefono(),
+                perfil.deporteFavorito(), perfil.avatar()));
+        usuario.setNombre(String.join(" ", perfil.nombre().trim(), perfil.apellidos().trim()).trim());
+        usuario.setEmail(email);
+        return vistaPerfil(usuarioRepository.save(usuario));
+    }
+
+    private Usuario usuarioActivo(Long id) {
+        return usuarioRepository.findByIdAndActivoTrue(id)
+                .orElseThrow(() -> new ResourceNotFoundException("No se encontró la cuenta activa."));
+    }
+
+    private PerfilCuenta vistaPerfil(Usuario usuario) {
+        return new PerfilCuenta(mapToDTO(usuario), usuario.getPerfil());
+    }
+
+    public record PerfilCuenta(UsuarioResponseDTO cuenta, PerfilUsuario perfil) {}
 
     public void eliminarUsuario(Long id) {
         Usuario usuario = usuarioRepository.findByIdAndActivoTrue(id)

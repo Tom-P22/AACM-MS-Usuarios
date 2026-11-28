@@ -42,4 +42,12 @@ public class UsuarioRequestDTO {
     @NotNull(message = "El campo rolUsuario es obligatorio (ADMIN o USER)")
     @Schema(description = "Nivel de acceso autorizado en la plataforma", example = "USER", requiredMode = Schema.RequiredMode.REQUIRED)
     private RolUsuario rolUsuario;
+
+    @jakarta.validation.Valid
+    private cl.municipalidad.usuarios.model.PerfilUsuario perfil;
+
+    public UsuarioRequestDTO(String rut, String nombre, String email, String password,
+                             TipoUsuario tipoUsuario, RolUsuario rolUsuario) {
+        this(rut, nombre, email, password, tipoUsuario, rolUsuario, null);
+    }
 }
