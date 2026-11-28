@@ -27,4 +27,9 @@ public class SolicitudVecinal {
     @Lob @Column(columnDefinition = "MEDIUMTEXT")
     private String fotoRespuesta;
     private Integer descuento;
+    private Instant cerrada;
+    @ElementCollection
+    @CollectionTable(name = "mensajes_solicitud_vecinal", joinColumns = @JoinColumn(name = "solicitud_id"))
+    @OrderColumn(name = "posicion")
+    private java.util.List<MensajeSolicitud> mensajes = new java.util.ArrayList<>();
 }

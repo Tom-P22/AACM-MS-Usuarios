@@ -7,6 +7,8 @@ import java.util.Base64;
 import java.util.List;
 
 import cl.municipalidad.usuarios.model.SolicitudVecinal;
+import cl.municipalidad.usuarios.model.MensajeSolicitud;
+import org.springframework.transaction.annotation.Transactional;
 import cl.municipalidad.usuarios.repository.SolicitudVecinalRepository;
 import cl.municipalidad.usuarios.service.UsuarioService;
 import jakarta.validation.Valid;
@@ -28,7 +30,13 @@ public class SolicitudesController {
     private final UsuarioService usuarios;
     private static final ZoneId CHILE = ZoneId.of("America/Santiago");
 
-    public enum Tipo { CONTACTO, COLEGIO, EMPRESA_PRIVADA, FUNDACION_BENEFICA, TERCERA_EDAD }
+    public enum Tipo {
+        CONTACTO, CAMBIO_DATOS, PERSONALIZADA, COLEGIO, EMPRESA_PRIVADA, FUNDACION_BENEFICA, TERCERA_EDAD;
+
+        boolean beneficio() {
+            return this == COLEGIO || this == EMPRESA_PRIVADA || this == FUNDACION_BENEFICA || this == TERCERA_EDAD;
+        }
+    }
     public enum Estado { PENDIENTE, EN_REVISION, RESPONDIDA, APROBADA, RECHAZADA }
 
     @GetMapping
@@ -43,11 +51,52 @@ public class SolicitudesController {
     }
 
     @GetMapping("/{solicitud}")
-    public SolicitudVecinal detalle(@PathVariable Long solicitud, Authentication auth) {
+    @Transactional(readOnly = true)
+    public Detalle detalle(@PathVariable Long solicitud, Authentication auth) {
         Long usuario = id(auth);
-        boolean admin = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ADMIN"));
-        return (admin ? solicitudes.findById(solicitud) : solicitudes.findByIdAndUsuarioId(solicitud, usuario))
+        var registro = (admin(auth) ? solicitudes.findById(solicitud) : solicitudes.findByIdAndUsuarioId(solicitud, usuario))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return Detalle.of(registro);
+    }
+
+    @PostMapping("/{solicitud}/mensajes")
+    @Transactional
+    public Detalle mensaje(@PathVariable Long solicitud, Authentication auth, @Valid @RequestBody Mensaje mensaje) {
+        var registro = paraEditar(solicitud, auth);
+        abierta(registro);
+        agregarMensaje(registro, admin(auth), mensaje.texto(), validarAdjunto(mensaje.adjunto(), true));
+        return Detalle.of(registro);
+    }
+
+    @PutMapping("/{solicitud}/cerrar")
+    @Transactional
+    public Detalle cerrar(@PathVariable Long solicitud, Authentication auth) {
+        var registro = paraEditar(solicitud, auth);
+        if (registro.getCerrada() == null) registro.setCerrada(Instant.now());
+        return Detalle.of(registro);
+    }
+
+    private SolicitudVecinal paraEditar(Long solicitud, Authentication auth) {
+        Long usuario = id(auth);
+        return solicitudes.bloquear(solicitud).filter(registro -> admin(auth) || usuario.equals(registro.getUsuarioId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    private boolean admin(Authentication auth) {
+        return auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ADMIN"));
+    }
+
+    private void abierta(SolicitudVecinal registro) {
+        if (registro.getCerrada() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La solicitud está cerrada.");
+        }
+    }
+
+    private void agregarMensaje(SolicitudVecinal registro, boolean admin, String mensaje, String adjunto) {
+        if (registro.getMensajes().isEmpty() && registro.getRespuesta() != null) {
+            registro.getMensajes().add(new MensajeSolicitud(true, null, registro.getRespuesta(), registro.getFotoRespuesta()));
+        }
+        registro.getMensajes().add(new MensajeSolicitud(admin, Instant.now(), mensaje.trim(), adjunto));
     }
 
     @PostMapping
@@ -60,7 +109,7 @@ public class SolicitudesController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debes tener al menos 60 años según tu perfil.");
         }
         var adjunto = validarAdjunto(nueva.adjunto(), nueva.tipo() != Tipo.CONTACTO);
-        if (nueva.tipo() != Tipo.CONTACTO && adjunto == null) {
+        if (nueva.tipo().beneficio() && adjunto == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Adjunta un documento que acredite el beneficio.");
         }
         var registro = new SolicitudVecinal();
@@ -77,10 +126,11 @@ public class SolicitudesController {
 
     @PutMapping("/admin/{solicitud}")
     @PreAuthorize("hasAuthority('ADMIN')")
-    public Resumen responder(@PathVariable Long solicitud, @Valid @RequestBody Revision revision) {
-        var registro = solicitudes.findById(solicitud)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        boolean beneficio = !Tipo.CONTACTO.name().equals(registro.getTipo());
+    @Transactional
+    public Resumen responder(@PathVariable Long solicitud, Authentication auth, @Valid @RequestBody Revision revision) {
+        var registro = paraEditar(solicitud, auth);
+        abierta(registro);
+        boolean beneficio = Tipo.valueOf(registro.getTipo()).beneficio();
         boolean aprobada = revision.estado() == Estado.APROBADA;
         if ((beneficio && revision.estado() == Estado.RESPONDIDA) ||
                 (!beneficio && (aprobada || revision.estado() == Estado.RECHAZADA))) {
@@ -104,17 +154,22 @@ public class SolicitudesController {
             }
         }
         registro.setEstado(revision.estado().name());
+        var foto = validarAdjunto(revision.foto(), false);
+        agregarMensaje(registro, true, revision.mensaje(), foto);
         registro.setRespuesta(revision.mensaje().trim());
-        registro.setFotoRespuesta(validarAdjunto(revision.foto(), false));
+        registro.setFotoRespuesta(foto);
+        if (revision.cerrar()) registro.setCerrada(Instant.now());
         registro.setDescuento(descuento);
         return Resumen.of(solicitudes.save(registro));
     }
 
     @GetMapping("/descuento")
     public Descuento descuento(Authentication auth) {
-        return new Descuento(solicitudes.findByUsuarioIdAndEstado(id(auth), Estado.APROBADA.name()).stream()
-                .map(SolicitudVecinal::getDescuento).filter(java.util.Objects::nonNull)
-                .mapToInt(Integer::intValue).max().orElse(0));
+        return solicitudes.findByUsuarioIdAndEstado(id(auth), Estado.APROBADA.name()).stream()
+                .filter(registro -> registro.getDescuento() != null)
+                .max(java.util.Comparator.comparing(SolicitudVecinal::getDescuento).thenComparing(SolicitudVecinal::getId))
+                .map(registro -> new Descuento(registro.getDescuento(), registro.getTipo()))
+                .orElse(new Descuento(0, null));
     }
 
     private Long id(Authentication auth) {
@@ -148,11 +203,22 @@ public class SolicitudesController {
     }
 
     public record Nueva(@NotNull Tipo tipo, @NotBlank @Size(max = 2000) String mensaje, String adjunto) {}
-    public record Revision(@NotNull Estado estado, @NotBlank @Size(max = 2000) String mensaje, String foto, Integer descuento) {}
-    public record Descuento(int porcentaje) {}
-    public record Resumen(Long id, String tipo, String estado, String nombre, Instant creada, Integer descuento) {
+    public record Mensaje(@NotBlank @Size(max = 2000) String texto, String adjunto) {}
+    public record Revision(@NotNull Estado estado, @NotBlank @Size(max = 2000) String mensaje, String foto, Integer descuento, boolean cerrar) {}
+    public record Descuento(int porcentaje, String tipo) {}
+    public record Detalle(Long id, String tipo, String estado, String nombre, Instant creada, Integer descuento,
+                          Instant cerrada, String mensaje, String adjunto, String respuesta, String fotoRespuesta,
+                          List<MensajeSolicitud> mensajes) {
+        static Detalle of(SolicitudVecinal item) {
+            return new Detalle(item.getId(), item.getTipo(), item.getEstado(), item.getNombre(), item.getCreada(),
+                    item.getDescuento(), item.getCerrada(), item.getMensaje(), item.getAdjunto(), item.getRespuesta(),
+                    item.getFotoRespuesta(), List.copyOf(item.getMensajes()));
+        }
+    }
+
+    public record Resumen(Long id, String tipo, String estado, String nombre, Instant creada, Integer descuento, Instant cerrada) {
         static Resumen of(SolicitudVecinal item) {
-            return new Resumen(item.getId(), item.getTipo(), item.getEstado(), item.getNombre(), item.getCreada(), item.getDescuento());
+            return new Resumen(item.getId(), item.getTipo(), item.getEstado(), item.getNombre(), item.getCreada(), item.getDescuento(), item.getCerrada());
         }
     }
 }
