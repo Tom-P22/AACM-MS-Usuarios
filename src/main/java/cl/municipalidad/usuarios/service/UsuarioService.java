@@ -73,7 +73,7 @@ public class  UsuarioService {
         }
         var anterior = usuario.getPerfil();
         usuario.setPerfil(new PerfilUsuario(perfil.nombre(), perfil.apellidos(),
-                anterior == null ? null : anterior.fechaNac(),
+                perfil.fechaNac() == null && anterior != null ? anterior.fechaNac() : perfil.fechaNac(),
                 perfil.region(), perfil.comuna(), perfil.direccion(), perfil.telefono(),
                 perfil.deporteFavorito(), perfil.avatar()));
         usuario.setNombre(String.join(" ", perfil.nombre().trim(), perfil.apellidos().trim()).trim());

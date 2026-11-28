@@ -55,4 +55,9 @@ private RolUsuario rolUsuario = RolUsuario.USER;
 @jakarta.persistence.Embedded
 private PerfilUsuario perfil;
 
+@jakarta.persistence.Column(length = 64, unique = true)
+private String resetHash;
+
+private java.time.Instant resetEnviado;
+
 }

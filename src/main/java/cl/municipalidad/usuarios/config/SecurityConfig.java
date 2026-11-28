@@ -44,6 +44,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 
                 .requestMatchers(HttpMethod.POST, "/api/v1/usuarios").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/usuarios/credenciales/solicitar",
+                        "/api/v1/usuarios/credenciales/restablecer").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/usuarios/buscar/email/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/usuarios/buscar/rut/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/usuarios/internal/buscar/email/**").permitAll()
